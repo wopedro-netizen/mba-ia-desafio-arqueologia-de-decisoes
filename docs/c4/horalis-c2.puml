@@ -1,0 +1,43 @@
+@startuml Horalis_C2
+!include <C4/C4_Container>
+title Horalis — C2 Containers (estado atual)
+LAYOUT_WITH_LEGEND()
+
+Person(equipe, "Equipe da clínica")
+Person(paciente, "Paciente")
+System_Ext(appmobile, "App do paciente", "Cliente móvel da API v1")
+System_Ext(meta, "WhatsApp Cloud API")
+System_Ext(twilio, "Twilio")
+System_Ext(sentry, "Sentry")
+
+System_Boundary(horalis, "Horalis") {
+  Container(nginx, "Servidor web", "Nginx 1.27", "Serve public/, gzip e encaminha FastCGI")
+  Container(app, "Aplicação web e API", "PHP 8.2-FPM / Laravel 10 / Blade", "Painel, API v1 e health check")
+  Container(worker, "Worker de filas", "PHP 8.2 / Laravel queue:work", "Processa notificacoes e default")
+  Container(scheduler, "Scheduler", "PHP 8.2 / Laravel schedule:work", "Enfileira lembretes a cada dez minutos")
+  ContainerDb(pg, "Banco de dados", "PostgreSQL 16 / RDS em produção", "Schema public com tenant_id, tokens e jobs falhos")
+  ContainerDb(redis, "Fila, cache e sessão", "Redis 7.2 / ElastiCache em produção", "Filas/locks no DB 0; cache/sessões no DB 1")
+  ContainerDb(s3, "Armazenamento de anexos", "Amazon S3 / S3Mock em desenvolvimento", "Bucket privado e URLs temporárias")
+}
+
+Rel(equipe, nginx, "Usa painel", "HTTPS/HTML")
+Rel(paciente, appmobile, "Usa aplicativo")
+Rel(appmobile, nginx, "Consome /api/v1", "HTTPS/JSON + Bearer token")
+Rel(nginx, app, "Encaminha PHP", "FastCGI/TCP 9000")
+Rel(app, pg, "Lê e grava", "PDO PostgreSQL/TCP 5432")
+Rel(app, redis, "Sessões e cache", "RESP/TCP 6379")
+Rel(app, s3, "Objetos e URLs temporárias", "S3 API/HTTPS")
+Rel(equipe, s3, "Baixa por URL pré-assinada", "HTTPS")
+Rel(scheduler, pg, "Seleciona consultas", "PDO PostgreSQL/TCP 5432")
+Rel(scheduler, redis, "Locks e publicação de jobs", "RESP/TCP 6379")
+Rel(worker, redis, "Consome jobs", "RESP/TCP 6379")
+Rel(worker, pg, "Carrega e atualiza agendamentos", "PDO PostgreSQL/TCP 5432")
+Rel(worker, meta, "Canal principal", "HTTPS/JSON Graph API")
+Rel(worker, twilio, "SMS fallback", "HTTPS/API Twilio")
+Rel(meta, paciente, "Entrega", "WhatsApp")
+Rel(twilio, paciente, "Entrega", "SMS")
+Rel(app, sentry, "Exceções", "HTTPS/Sentry SDK")
+Rel(worker, sentry, "Exceções", "HTTPS/Sentry SDK")
+Rel(scheduler, sentry, "Exceções", "HTTPS/Sentry SDK")
+@enduml
+
